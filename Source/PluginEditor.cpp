@@ -70,6 +70,16 @@ void Panel::paint (juce::Graphics& g)
 // LookAndFeel : potards plats, arc d'accent fin depuis l'origine, curseurs fins
 struct LNF : juce::LookAndFeel_V4
 {
+    LNF()
+    {
+        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff1b1e23));
+        setColour (juce::PopupMenu::textColourId, juce::Colour (0xffd9dce1));
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colours::white.withAlpha (0.08f));
+        setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xffd9dce1));
+        setColour (juce::PopupMenu::headerTextColourId, juce::Colour (0xff7c828c));
+    }
+    juce::Font getPopupMenuFont() override { return juce::Font (juce::FontOptions (13.f)); }
+
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider& s) override
     {
         const float size = (float) juce::jmin (w, h);
@@ -151,7 +161,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
 {
     PreTAudioProcessorEditor& ed; PreTAudioProcessor& p; LNF lnf;
     int curCh = 0;
-    GhostButton about, prevB, presetB, nextB, abA, abCopy, abB, byp, modeB, autoB, osB, qB, chB, micB, lineB, phaseB, hpfB, modelB, tr1B, tr2B, advB;
+    GhostButton linkB, about, prevB, presetB, nextB, abA, abCopy, abB, byp, modeB, autoB, osB, qB, chB, micB, lineB, phaseB, hpfB, modelB, tr1B, tr2B, advB;
     Knob drive, gain, out;
     LevelBar inM { false }, outM { false }, driveBar { true };
     juce::Label latency;
@@ -161,8 +171,8 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     juce::TextEditor search;
     std::vector<std::unique_ptr<GhostButton>> presetRows, sizeB; std::vector<std::unique_ptr<juce::Label>> presetHdr;
     GhostButton psave, psaveAs, prename, pdelete;
-    juce::Label advTitle; juce::Slider advS[6]; juce::Label advL[6], advV[6];
-    std::unique_ptr<juce::SliderParameterAttachment> advA[6];
+    juce::Label advTitle; juce::Slider advS[4]; juce::Label advL[4], advV[4];
+    std::unique_ptr<juce::SliderParameterAttachment> advA[4];
     float inLv = 0, outLv = 0, drLv = 0;
     juce::StringArray factoryNames;
 
@@ -176,6 +186,13 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     void setBool (const juce::String& id, bool v) { if (auto* c = dynamic_cast<juce::AudioParameterBool*> (p.apvts.getParameter (id))) { c->beginChangeGesture(); *c = v; c->endChangeGesture(); } }
     bool getBool (const juce::String& id) { return p.apvts.getRawParameterValue (id)->load() > 0.5f; }
 
+    void menu (GhostButton& b, const juce::String& id, const juce::StringArray& names, std::function<void()> after = {})
+    {
+        juce::PopupMenu m; const int cur = getChoice (id);
+        for (int i = 0; i < names.size(); ++i) m.addItem (i + 1, names[i], true, i == cur);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b).withMinimumWidth (b.getWidth()),
+                         [this, id, after] (int r) { if (r > 0) { setChoice (id, r - 1); if (after) after(); } });
+    }
     template <class B> void setup (B& b, const juce::String& t, std::function<void()> f, float fs = 13.f, bool bold = false)
     { b.text = t; b.onClick = std::move (f); b.fontSize = fs; b.bold = bold; addAndMakeVisible (b); }
 
@@ -194,18 +211,19 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         setup (abB, "B", [this] { p.selectAB (1); }, 13.f, true); abB.isToggle = true;
         setup (abCopy, juce::String::fromUTF8 ("\xe2\x96\xb8"), [this] { p.copyAB(); }, 12.f); abCopy.baseColour = cDim;
         setup (byp, "", [this] { setBool ("bypass", ! getBool ("bypass")); }); byp.isToggle = true; byp.power = true;
-        setup (modeB, "", [this] { cycle ("mode", 3); }); modeB.dim = "Mode";
+        setup (modeB, "", [this] { menu (modeB, "mode", { "Stereo", "L/R", "M/S" }); }); modeB.dim = "Mode";
         setup (autoB, "Auto gain", [this] { setBool ("auto", ! getBool ("auto")); }, 13.f, true);
-        setup (osB, "", [this] { cycle ("os", 3); }); osB.dim = "OS";
-        setup (qB, "", [this] { cycle ("quality", 3); }); qB.dim = "Quality";
+        setup (osB, "", [this] { menu (osB, "os", { "1x", "2x", "4x" }); }); osB.dim = "OS";
+        setup (qB, "", [this] { menu (qB, "quality", { "Max", "Normal", "Eco" }); }); qB.dim = "Quality";
+        setup (linkB, "Link", [this] { setBool ("link", ! getBool ("link")); }, 13.f, true);
         setup (chB, "", [this] { curCh = 1 - curCh; rebind(); }, 15.f);
         setup (micB, "MIC", [this] { setChoice (cid ("inp"), 0); }, 13.f, true); micB.segment = true;
         setup (lineB, "LINE", [this] { setChoice (cid ("inp"), 1); }, 13.f, true); lineB.segment = true;
         setup (phaseB, juce::String::fromUTF8 ("\xc3\x98"), [this] { setBool (cid ("phase"), ! getBool (cid ("phase"))); }, 15.f);
-        setup (hpfB, "", [this] { cycle (cid ("hpf"), 3); }, 15.f);
-        setup (modelB, "", [this] { cycle ("model", 2); });
-        setup (tr1B, "", [this] { cycle ("tr1", 2); });
-        setup (tr2B, "", [this] { cycle ("tr2", 2); });
+        setup (hpfB, "", [this] { menu (hpfB, cid ("hpf"), { "OFF", "80 Hz", "160 Hz" }); }, 15.f);
+        setup (modelB, "", [this] { menu (modelB, "model", { "Neutral", "Faithful" }); });
+        setup (tr1B, "", [this] { menu (tr1B, "tr1", { "OEP A262A3E", "Lundahl LL1528" }); });
+        setup (tr2B, "", [this] { menu (tr2B, "tr2", { "OEP A262A2E", "Lundahl LL5402" }); });
         setup (advB, "Advanced", [this] { togglePanel (&advP); }, 13.f, true); advB.showCaret = false;
         latency.setFont (F (11.f)); latency.setColour (juce::Label::textColourId, juce::Colour (0xff5d636d)); latency.setJustificationType (juce::Justification::centredRight);
         addAndMakeVisible (latency);
@@ -216,7 +234,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         buildPanels();
         addChildComponent (presetP); addChildComponent (aboutP); addChildComponent (advP);
     }
-    ~Root() override { setLookAndFeel (nullptr); for (auto& s : advS) s.setLookAndFeel (nullptr); }
+    ~Root() override { setLookAndFeel (nullptr); for (auto& sl : advS) sl.setLookAndFeel (nullptr); }
 
     void rebind()
     {
@@ -299,10 +317,10 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
             promptName ("Rename preset", old, [this, old] (juce::String n) { p.saveUserPreset (n); p.deleteUserPreset (old); refreshPresetRows(); }); });
         sm (pdelete, "Delete", 234, 62, [this] { if (factoryNames.indexOf (p.currentPresetName) >= 0) return; p.deleteUserPreset (p.currentPresetName); p.currentPresetName = "Init"; refreshPresetRows(); });
         // advanced
-        advP.setBounds (416, 520 - 58 - 190, 560, 190);
-        const char* lab[6] = { "Input transformer inductance", "Output transformer inductance", "Source impedance", "Load impedance", "0 dBFS input", "0 dBFS output" };
-        const char* ids[6] = { "l1", "l2", "zs", "zl", "rin", "rout" };
-        for (int i = 0; i < 6; ++i)
+        advP.setBounds (416, 520 - 58 - 150, 560, 150);
+        const char* lab[4] = { "Input transformer inductance", "Output transformer inductance", "Source impedance", "Load impedance" };
+        const char* ids[4] = { "l1", "l2", "zs", "zl" };
+        for (int i = 0; i < 4; ++i)
         {
             const int cx = 20 + (i % 2) * 272, cy = 40 + (i / 2) * 48;
             advL[i].setText (lab[i], juce::dontSendNotification); advL[i].setFont (F (12.f)); advL[i].setColour (juce::Label::textColourId, cDim); advL[i].setBounds (cx, cy, 190, 16);
@@ -332,7 +350,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         const double v = advS[i].getValue();
         switch (i) { case 0: case 1: return juce::String::fromUTF8 ("\xc3\x97") + juce::String (v, 2);
                      case 2: case 3: return v >= 1000 ? juce::String (v / 1000.0, 1) + juce::String::fromUTF8 (" k\xce\xa9") : juce::String ((int) v) + juce::String::fromUTF8 (" \xce\xa9");
-                     default: return juce::String (v, 1) + " dBu"; }
+                     default: return juce::String (v, 1); }
     }
     void saveAs() { promptName (juce::String::fromUTF8 ("Save preset as\xe2\x80\xa6"), "", [this] (juce::String n) { p.saveUserPreset (n); refreshPresetRows(); }); }
 
@@ -354,7 +372,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     void paint (juce::Graphics& g) override
     {
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff15171b), 0, 0, juce::Colour (0xff101114), 0, 520, false)); g.fillAll();
-        drawTriode (g, { 14.f, 20.f, 28.f, 28.f });
+        drawTriode (g, { 18.f, 14.f, 28.f, 28.f });
         auto lbl = [&] (const juce::String& t, juce::Rectangle<int> r, juce::Justification j) { g.setColour (cDim); g.setFont (F (11.f)); g.drawText (t, r, j, false); };
         lbl ("IN", { 24, 386, 36, 14 }, juce::Justification::centred); lbl ("OUT", { 940, 386, 36, 14 }, juce::Justification::centred);
         lbl ("INPUT", { 143, 215, 100, 14 }, juce::Justification::centredLeft);
@@ -383,7 +401,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         byp.setBounds (478, 10, 36, 36);
         qB.setBounds (880, 11, 100, 34); osB.setBounds (800, 11, 78, 34); autoB.setBounds (710, 11, 86, 34); modeB.setBounds (612, 11, 96, 34);
         latency.setBounds (540, 11, 70, 34);
-        chB.setBounds (133, 148, 90, 34);
+        chB.setBounds (133, 148, 90, 34); linkB.setBounds (227, 148, 62, 34);
         micB.setBounds (143, 234, 62, 36); lineB.setBounds (207, 234, 62, 36); phaseB.setBounds (273, 236, 32, 32);
         hpfB.setBounds (133, 318, 90, 34);
         drive.setBounds (343, 176, 170, 170); driveBar.setBounds (525, 176 + 85, 6, 85);
@@ -411,7 +429,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         abCopy.text = juce::String::fromUTF8 (p.getABSlot() == 0 ? "\xe2\x96\xb8" : "\xe2\x97\x82");
         presetB.text = p.currentPresetName;
         modelB.text = mdl[getChoice ("model")]; tr1B.text = t1[getChoice ("tr1")]; tr2B.text = t2[getChoice ("tr2")];
-        chB.setVisible (mode != 0);
+        chB.setVisible (mode != 0); linkB.setVisible (mode != 0); linkB.toggled = getBool ("link");
         if (mode == 0) curCh = 0;
         chB.text = mode == 2 ? (curCh == 0 ? "Mid" : "Side") : (curCh == 0 ? "Left" : "Right");
         const auto cur = activeCh();

@@ -63,6 +63,7 @@ public:
     std::atomic<int> latencyNow { 0 };
 
     static juce::File userDir();
+    void syncLinked();            // recopie les reglages d'un canal sur l'autre quand Link est actif (timer 30 Hz)
 
 private:
     struct ChannelParams { float inp, gain, hpf, drive, out, phase; };
@@ -70,7 +71,8 @@ private:
     g9::Settings settingsFor (int ch) const;
     ChannelParams readCh (int ch) const;
     void run() override;                  // thread de calcul des configurations
-    void computeThresholds (const g9::Settings&);
+    bool computeThresholds (const g9::Settings&);
+    void threshLoop();
 
     // un etat par canal de circuit
     struct Chan
@@ -99,4 +101,20 @@ private:
     juce::ValueTree abState[2];
     int abSlot = 0;
     juce::WaitableEvent wake;
+
+    struct ThreshThread : juce::Thread
+    {
+        explicit ThreshThread (PreTAudioProcessor& o) : juce::Thread ("Pre-T thresholds"), owner (o) {}
+        void run() override { owner.threshLoop(); }
+        PreTAudioProcessor& owner;
+    } threshThread { *this };
+
+    struct SyncTimer : juce::Timer
+    {
+        explicit SyncTimer (PreTAudioProcessor& o) : owner (o) {}
+        void timerCallback() override { owner.syncLinked(); }
+        PreTAudioProcessor& owner;
+    } syncTimer { *this };
+    float lastVal[2][6] {};
+    bool wasStereo = true, lastLink = false;
 };

@@ -47,8 +47,7 @@ APVTS::ParameterLayout PreTAudioProcessor::createLayout()
     NormalisableRange<float> lR (0.5f, 8.f, 0.01f); lR.setSkewForCentre (2.f);
     l.add (flt ("l1", "Input inductance", lR, 1.f));
     l.add (flt ("l2", "Output inductance", lR, 1.f));
-    l.add (flt ("rin", "0 dBFS input (dBu)", { 6.f, 30.f, 0.1f }, 18.f));
-    l.add (flt ("rout", "0 dBFS output (dBu)", { 6.f, 30.f, 0.1f }, 18.f));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Link channels", true));
     for (int c = 0; c < 2; ++c)
     {
         const String sfx = c == 0 ? "" : " R";
@@ -72,13 +71,18 @@ PreTAudioProcessor::PreTAudioProcessor()
     abState[0] = apvts.copyState();
     abState[1] = apvts.copyState();
     for (auto& d : dryDelay) d.assign (256, 0.f);
-    startThread (juce::Thread::Priority::low);
+    startThread (juce::Thread::Priority::normal);
+    threshThread.startThread (juce::Thread::Priority::low);
+    syncTimer.startTimerHz (30);
 }
 
 PreTAudioProcessor::~PreTAudioProcessor()
 {
+    syncTimer.stopTimer();
+    threshThread.signalThreadShouldExit();
     signalThreadShouldExit();
     wake.signal();
+    threshThread.stopThread (5000);
     stopThread (3000);
 }
 
@@ -133,7 +137,7 @@ void PreTAudioProcessor::prepareToPlay (double sr, int bs)
     }
 }
 
-void PreTAudioProcessor::computeThresholds (const g9::Settings& sIn)
+bool PreTAudioProcessor::computeThresholds (const g9::Settings& sIn)
 {
     g9::Settings s = sIn; s.os = 1; s.quality = 1;
     auto cfg = g9::buildConfig (s, false);
@@ -144,7 +148,8 @@ void PreTAudioProcessor::computeThresholds (const g9::Settings& sIn)
     double prevDb = 0, prevThd = 0; double orange = -1e9, red = -1e9; bool haveO = false, haveR = false;
     for (int lv = -24; lv <= 18; lv += 3)
     {
-        if (threadShouldExit()) return;
+        auto cur = settingsFor (0); cur.pot = 5.0; cur.os = 1; cur.quality = 1;
+        if (threshThread.threadShouldExit() || cur != sIn) return false;
         g9::Circuit c; c.setConfig (cfg, false);
         const double amp = std::pow (10.0, lv / 20.0) * kin;
         double re[6] = {}, im[6] = {};
@@ -178,16 +183,29 @@ void PreTAudioProcessor::computeThresholds (const g9::Settings& sIn)
     if (! haveO) orange = 18.0;
     if (! haveR) red = std::max (orange + 3.0, 21.0);
     threshOrange = (float) orange; threshRed = (float) red;
+    return true;
+}
+
+void PreTAudioProcessor::threshLoop()
+{
+    g9::Settings lastT; bool haveT = false;
+    while (! threshThread.threadShouldExit())
+    {
+        threshThread.wait (100);
+        if (threshThread.threadShouldExit()) break;
+        auto st = settingsFor (0); st.pot = 5.0; st.os = 1; st.quality = 1;
+        if (! haveT || st != lastT) { if (computeThresholds (st)) { lastT = st; haveT = true; } }
+    }
 }
 
 void PreTAudioProcessor::run()
 {
-    g9::Settings last[2], lastT; bool have[2] = { false, false }, haveT = false;
+    g9::Settings last[2]; bool have[2] = { false, false };
     while (! threadShouldExit())
     {
         wake.wait (15);
         if (threadShouldExit()) break;
-        if (restart.exchange (false)) { have[0] = have[1] = false; haveT = false; }
+        if (restart.exchange (false)) { have[0] = have[1] = false; }
         for (int c = 0; c < 2; ++c)
         {
             const auto s = settingsFor (c);
@@ -201,8 +219,6 @@ void PreTAudioProcessor::run()
             }
             last[c] = s; have[c] = true;
         }
-        auto st = settingsFor (0); st.pot = 5.0;
-        if (! haveT || st != lastT) { computeThresholds (st); lastT = st; haveT = true; }
     }
 }
 
@@ -233,8 +249,8 @@ void PreTAudioProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
 
     const int mode = (int) g ("mode");
     const bool bypass = g ("bypass") > 0.5f, autoG = g ("auto") > 0.5f;
-    const double kin = 0.7746 * std::sqrt (2.0) * std::pow (10.0, g ("rin") / 20.0);
-    const double kout = 0.7746 * std::sqrt (2.0) * std::pow (10.0, g ("rout") / 20.0);
+    const double kin = 0.7746 * std::sqrt (2.0) * std::pow (10.0, 18.0 / 20.0);
+    const double kout = 0.7746 * std::sqrt (2.0) * std::pow (10.0, 18.0 / 20.0);
     const int nUsed = (mode == 0) ? nch : nch;
     ChannelParams cp[2];
     double driveLin[2], comp[2], pol[2];
@@ -292,6 +308,27 @@ void PreTAudioProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
         if (pout[c] > outPeak[c].load()) outPeak[c] = pout[c];
     }
     driveLevelDb = 20.f * std::log10 (std::max (dpeak, 1e-6f));
+}
+
+void PreTAudioProcessor::syncLinked()
+{
+    static const char* base[6] = { "inp", "gain", "hpf", "drive", "out", "phase" };
+    juce::RangedAudioParameter* pr[2][6];
+    for (int c = 0; c < 2; ++c) for (int b = 0; b < 6; ++b) pr[c][b] = apvts.getParameter (ch (base[b], c));
+    const int mode = (int) apvts.getRawParameterValue ("mode")->load();
+    const bool link = apvts.getRawParameterValue ("link")->load() > 0.5f;
+    auto track = [&] { for (int c = 0; c < 2; ++c) for (int b = 0; b < 6; ++b) lastVal[c][b] = pr[c][b]->getValue(); };
+    if (mode == 0 || ! link) { track(); wasStereo = (mode == 0); lastLink = link && mode != 0; return; }
+    if (wasStereo || ! lastLink)
+        for (int b = 0; b < 6; ++b) { if (pr[1][b]->getValue() != pr[0][b]->getValue()) pr[1][b]->setValueNotifyingHost (pr[0][b]->getValue()); }
+    else
+        for (int b = 0; b < 6; ++b)
+        {
+            const float v0 = pr[0][b]->getValue(), v1 = pr[1][b]->getValue();
+            if (v0 != lastVal[0][b] && v0 != v1) pr[1][b]->setValueNotifyingHost (v0);
+            else if (v1 != lastVal[1][b] && v0 != v1) pr[0][b]->setValueNotifyingHost (v1);
+        }
+    track(); wasStereo = false; lastLink = true;
 }
 
 //==============================================================================
