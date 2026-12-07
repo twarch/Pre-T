@@ -176,8 +176,8 @@ bool PreTAudioProcessor::computeThresholds (const g9::Settings& sIn)
                 out = (lv == -24 || prevThd >= lim) ? (double) lv : prevDb + 3.0 * (lim - prevThd) / (thd - prevThd);
             }
         };
-        cross (0.01, haveO, orange);
-        cross (0.05, haveR, red);
+        cross (0.03, haveO, orange);
+        cross (0.10, haveR, red);
         prevDb = lv; prevThd = thd;
     }
     if (! haveO) orange = 18.0;

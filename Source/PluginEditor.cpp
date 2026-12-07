@@ -33,6 +33,20 @@ void LevelBar::paint (juce::Graphics& g)
     g.restoreState();
 }
 
+void DriveLed::paint (juce::Graphics& g)
+{
+    // vert -> orange (0.78) -> rouge (1.0), en continu
+    const juce::Colour green (0xff3fbf7f), orange (0xffe3b341), red (0xffe5534b);
+    const juce::Colour c = level < 0.5f ? green
+                         : level < 0.78f ? green.interpolatedWith (orange, (level - 0.5f) / 0.28f)
+                                         : orange.interpolatedWith (red, (level - 0.78f) / 0.22f);
+    const auto ctr = getLocalBounds().toFloat().getCentre();
+    juce::ColourGradient glow (c.withAlpha (0.35f), ctr.x, ctr.y, c.withAlpha (0.f), ctr.x + 10.f, ctr.y, true);
+    g.setGradientFill (glow); g.fillEllipse (ctr.x - 10.f, ctr.y - 10.f, 20.f, 20.f);
+    g.setColour (c); g.fillEllipse (ctr.x - 5.f, ctr.y - 5.f, 10.f, 10.f);
+    g.setColour (juce::Colours::white.withAlpha (0.18f)); g.drawEllipse (ctr.x - 5.f, ctr.y - 5.f, 10.f, 10.f, 1.f);
+}
+
 void GhostButton::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
@@ -185,7 +199,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     int curCh = 0;
     GhostButton linkB, about, prevB, presetB, nextB, abA, abCopy, abB, byp, modeB, autoB, osB, qB, chB, micB, lineB, phaseB, hpfB, modelB, tr1B, tr2B, advB;
     Knob drive, gain, out;
-    LevelBar inM { false }, outM { false }, driveBar { true };
+    LevelBar inM { false }, outM { false }; DriveLed driveBar;
     GhostButton inPk, outPk;
     juce::Label latency;
     std::unique_ptr<juce::SliderParameterAttachment> aDrive, aGain, aOut;
@@ -428,7 +442,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         chB.setBounds (133, 148, 90, 34); linkB.setBounds (227, 148, 62, 34);
         micB.setBounds (143, 234, 62, 36); lineB.setBounds (207, 234, 62, 36); phaseB.setBounds (273, 236, 32, 32);
         hpfB.setBounds (133, 318, 90, 34);
-        drive.setBounds (343, 176, 170, 170); driveBar.setBounds (525, 176 + 85, 6, 85);
+        drive.setBounds (343, 176, 170, 170); driveBar.setBounds (520, 251, 20, 20);
         gain.setBounds (571, 194, 128, 128); out.setBounds (739, 194, 128, 128);
         inPk.setBounds (22, 122, 40, 20); outPk.setBounds (938, 122, 40, 20);
         inM.setBounds (35, 148, 14, 230); outM.setBounds (951, 148, 14, 230);

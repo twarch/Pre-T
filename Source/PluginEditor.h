@@ -41,6 +41,15 @@ private:
     bool thin_; float level = 0.f;
 };
 
+class DriveLed : public juce::Component
+{
+public:
+    void setLevel (float f) { f = juce::jlimit (0.f, 1.f, f); if (std::abs (f - level) > 0.004f) { level = f; repaint(); } }
+    void paint (juce::Graphics&) override;
+private:
+    float level = 0.f;
+};
+
 class Panel : public juce::Component { public: void paint (juce::Graphics&) override; };
 }
 
