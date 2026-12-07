@@ -211,7 +211,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
 
     void menu (GhostButton& b, const juce::String& id, const juce::StringArray& names, std::function<void()> after = {})
     {
-        juce::PopupMenu m; const int cur = getChoice (id);
+        juce::PopupMenu m; m.setLookAndFeel (&lnf); const int cur = getChoice (id);
         for (int i = 0; i < names.size(); ++i) m.addItem (i + 1, names[i], true, i == cur);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b).withMinimumWidth (b.getWidth()).withStandardItemHeight (28),
                          [this, id, after] (int r) { if (r > 0) { setChoice (id, r - 1); if (after) after(); } });

@@ -50,7 +50,8 @@ public:
     explicit PreTAudioProcessorEditor (PreTAudioProcessor&);
     ~PreTAudioProcessorEditor() override;
     void resized() override;
-    void showPanel (int which);   // 0 aucun, 1 presets, 2 about, 3 advanced (tests)
+    void showPanel (int which);
+    void debugOpenMenu();         // ouvre la liste de Model (tests)   // 0 aucun, 1 presets, 2 about, 3 advanced (tests)
 
 private:
     struct Root;
