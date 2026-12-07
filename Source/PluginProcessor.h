@@ -58,6 +58,8 @@ public:
 
     // ---- mesures pour l'interface ----
     std::atomic<float> inPeak[2] {}, outPeak[2] {};     // crete lineaire depuis la derniere lecture
+    std::atomic<float> inHold { 0.f }, outHold { 0.f };    // crete maximale (lineaire), remise a zero par un clic
+    void resetHolds() { inHold = 0.f; outHold = 0.f; }
     std::atomic<float> driveLevelDb { -99.0f };          // niveau a l'entree du circuit, en dB re 0 dBu-interne (voir thresholds)
     std::atomic<float> threshOrange { 6.0f }, threshRed { 12.0f };   // en dB re pleine echelle du circuit
     std::atomic<int> latencyNow { 0 };
@@ -66,7 +68,7 @@ public:
     void syncLinked();            // recopie les reglages d'un canal sur l'autre quand Link est actif (timer 30 Hz)
 
 private:
-    struct ChannelParams { float inp, gain, hpf, drive, out, phase; };
+    struct ChannelParams { float inp, gain, hpf, drive, out, unused; };
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     g9::Settings settingsFor (int ch) const;
     ChannelParams readCh (int ch) const;
@@ -115,6 +117,6 @@ private:
         void timerCallback() override { owner.syncLinked(); }
         PreTAudioProcessor& owner;
     } syncTimer { *this };
-    float lastVal[2][6] {};
+    float lastVal[2][5] {};
     bool wasStereo = true, lastLink = false;
 };

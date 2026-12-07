@@ -164,6 +164,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     GhostButton linkB, about, prevB, presetB, nextB, abA, abCopy, abB, byp, modeB, autoB, osB, qB, chB, micB, lineB, phaseB, hpfB, modelB, tr1B, tr2B, advB;
     Knob drive, gain, out;
     LevelBar inM { false }, outM { false }, driveBar { true };
+    GhostButton inPk, outPk;
     juce::Label latency;
     std::unique_ptr<juce::SliderParameterAttachment> aDrive, aGain, aOut;
     // panneaux
@@ -219,7 +220,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         setup (chB, "", [this] { curCh = 1 - curCh; rebind(); }, 15.f);
         setup (micB, "MIC", [this] { setChoice (cid ("inp"), 0); }, 13.f, true); micB.segment = true;
         setup (lineB, "LINE", [this] { setChoice (cid ("inp"), 1); }, 13.f, true); lineB.segment = true;
-        setup (phaseB, juce::String::fromUTF8 ("\xc3\x98"), [this] { setBool (cid ("phase"), ! getBool (cid ("phase"))); }, 15.f);
+        setup (phaseB, juce::String::fromUTF8 ("\xc3\x98"), [this] { setBool ("phase", ! getBool ("phase")); }, 15.f);
         setup (hpfB, "", [this] { menu (hpfB, cid ("hpf"), { "OFF", "80 Hz", "160 Hz" }); }, 15.f);
         setup (modelB, "", [this] { menu (modelB, "model", { "Neutral", "Faithful" }); });
         setup (tr1B, "", [this] { menu (tr1B, "tr1", { "OEP A262A3E", "Lundahl LL1528" }); });
@@ -229,6 +230,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         addAndMakeVisible (latency);
         for (auto* k : { &drive, &gain, &out }) addAndMakeVisible (k);
         drive.origin = 0.0; gain.origin = 1.0; out.origin = 0.0;
+        for (auto* b : { &inPk, &outPk }) { b->fontSize = 11.f; b->baseColour = cDim; b->onClick = [this] { p.resetHolds(); }; addAndMakeVisible (*b); }
         addAndMakeVisible (inM); addAndMakeVisible (outM); addAndMakeVisible (driveBar);
         rebind();
         buildPanels();
@@ -406,6 +408,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         hpfB.setBounds (133, 318, 90, 34);
         drive.setBounds (343, 176, 170, 170); driveBar.setBounds (525, 176 + 85, 6, 85);
         gain.setBounds (571, 194, 128, 128); out.setBounds (739, 194, 128, 128);
+        inPk.setBounds (22, 122, 40, 20); outPk.setBounds (938, 122, 40, 20);
         inM.setBounds (35, 148, 14, 230); outM.setBounds (951, 148, 14, 230);
         modelB.setBounds (72, 474, 90, 34); tr1B.setBounds (316, 474, 150, 34); tr2B.setBounds (624, 474, 150, 34);
         advB.setBounds (872, 474, 104, 34);
@@ -424,7 +427,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         const juce::StringArray modes { "Stereo", "L/R", "M/S" }, osn { "1x", "2x", "4x" }, qn { "Max", "Normal", "Eco" }, hp { "OFF", "80 Hz", "160 Hz" };
         const juce::StringArray mdl { "Neutral", "Faithful" }, t1 { "OEP A262A3E", "Lundahl LL1528" }, t2 { "OEP A262A2E", "Lundahl LL5402" };
         modeB.text = modes[mode]; osB.text = osn[getChoice ("os")]; qB.text = qn[getChoice ("quality")];
-        autoB.toggled = getBool ("auto"); byp.toggled = getBool ("bypass");
+        autoB.toggled = getBool ("auto"); const bool bypassed = getBool ("bypass"); byp.toggled = ! bypassed;
         abA.toggled = p.getABSlot() == 0; abB.toggled = p.getABSlot() == 1;
         abCopy.text = juce::String::fromUTF8 (p.getABSlot() == 0 ? "\xe2\x96\xb8" : "\xe2\x97\x82");
         presetB.text = p.currentPresetName;
@@ -434,7 +437,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         chB.text = mode == 2 ? (curCh == 0 ? "Mid" : "Side") : (curCh == 0 ? "Left" : "Right");
         const auto cur = activeCh();
         const bool line = getChoice ("inp" + juce::String (cur)) == 1;
-        micB.toggled = ! line; lineB.toggled = line; phaseB.toggled = getBool ("phase" + juce::String (cur));
+        micB.toggled = ! line; lineB.toggled = line; phaseB.toggled = getBool ("phase");
         hpfB.text = hp[getChoice ("hpf" + juce::String (cur))];
         latency.setText (juce::String (p.latencyNow.load()) + " smp", juce::dontSendNotification);
         if (cur != boundCh) { boundCh = cur; rebind(); }
@@ -447,6 +450,15 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         const float x = L - o; float f;
         if (x <= 0) f = juce::jmax (0.f, 0.78f + x / 36.f * 0.78f); else f = juce::jmin (1.f, 0.78f + 0.22f * x / juce::jmax (1.f, r - o));
         relax (drLv, f);
+        auto txt = [] (float lin) { return lin < 1e-5f ? juce::String ("-inf") : juce::String (20.f * std::log10 (lin), 1); };
+        const float ih = p.inHold.load(), oh = p.outHold.load();
+        if (bypassed) { inLv = outLv = drLv = 0.f; inPk.text = outPk.text = "--"; inPk.baseColour = outPk.baseColour = cDim; }
+        else
+        {
+            inPk.text = txt (ih); outPk.text = txt (oh);
+            inPk.baseColour = ih >= 1.f ? juce::Colour (0xffe5534b) : cDim; outPk.baseColour = oh >= 1.f ? juce::Colour (0xffe5534b) : cDim;
+        }
+        inPk.repaint(); outPk.repaint();
         inM.setLevel (inLv); outM.setLevel (outLv); driveBar.setLevel (drLv);
         repaint (0, 120, 1000, 280);
         if (aboutP.isVisible()) aboutP.repaint();

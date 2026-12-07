@@ -40,6 +40,7 @@ APVTS::ParameterLayout PreTAudioProcessor::createLayout()
     l.add (cho ("quality", "Quality", kQualityNames, 1));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "auto", 1 }, "Auto gain", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { "bypass", 1 }, "Bypass", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { "phase", 1 }, "Polarity invert", false));
     NormalisableRange<float> zsR (50.f, 2000.f, 1.f); zsR.setSkewForCentre (300.f);
     NormalisableRange<float> zlR (600.f, 100000.f, 1.f); zlR.setSkewForCentre (8000.f);
     l.add (flt ("zs", "Source impedance", zsR, 100.f));
@@ -56,7 +57,6 @@ APVTS::ParameterLayout PreTAudioProcessor::createLayout()
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { ch ("hpf", c), 1 }, "Low cut" + sfx, kHpfNames, 0));
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { ch ("drive", c), 1 }, "Drive" + sfx, NormalisableRange<float> (-12.f, 24.f, 0.1f), 0.f));
         l.add (std::make_unique<AudioParameterFloat> (ParameterID { ch ("out", c), 1 }, "Output" + sfx, NormalisableRange<float> (0.f, 10.f, 0.1f), 5.f));
-        l.add (std::make_unique<AudioParameterBool> (ParameterID { ch ("phase", c), 1 }, "Phase" + sfx, false));
     }
     return l;
 }
@@ -95,7 +95,7 @@ bool PreTAudioProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 PreTAudioProcessor::ChannelParams PreTAudioProcessor::readCh (int c) const
 {
     auto g = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
-    return { g (ch ("inp", c)), g (ch ("gain", c)), g (ch ("hpf", c)), g (ch ("drive", c)), g (ch ("out", c)), g (ch ("phase", c)) };
+    return { g (ch ("inp", c)), g (ch ("gain", c)), g (ch ("hpf", c)), g (ch ("drive", c)), g (ch ("out", c)), 0.f };
 }
 
 g9::Settings PreTAudioProcessor::settingsFor (int c) const
@@ -253,14 +253,15 @@ void PreTAudioProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
     const double kout = 0.7746 * std::sqrt (2.0) * std::pow (10.0, 18.0 / 20.0);
     const int nUsed = (mode == 0) ? nch : nch;
     ChannelParams cp[2];
-    double driveLin[2], comp[2], pol[2];
+    double driveLin[2], comp[2];
     for (int c = 0; c < 2; ++c)
     {
         cp[c] = readCh (mode == 0 ? 0 : c);
         driveLin[c] = std::pow (10.0, cp[c].drive / 20.0);
         comp[c] = autoG ? std::pow (10.0, -chans[c].cfg->gainDb1kPot5 / 20.0) : 1.0;
-        pol[c] = cp[c].phase > 0.5f ? -1.0 : 1.0;
     }
+    // polarite absolue conservee par defaut (comme le JSFX) ; O = on inverse
+    const double pol = g ("phase") > 0.5f ? 1.0 : -1.0;
     const float bTarget = bypass ? 1.f : 0.f;
     const float bStep = (float) (1.0 / (0.01 * sampleRateHz));
     float* d[2] = { buf.getWritePointer (0), nch > 1 ? buf.getWritePointer (1) : nullptr };
@@ -279,11 +280,12 @@ void PreTAudioProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
             auto& ch_ = chans[c];
             const double v = x[c] * driveLin[c];
             if (c == 0) dpeak = std::max (dpeak, (float) std::abs (v));
-            y[c] = ch_.circuit.process (v * kin) / kout / driveLin[c] * comp[c] * pol[c];
+            y[c] = ch_.circuit.process (v * kin) / kout / driveLin[c] * comp[c];
             if (ch_.ramp < 1.f) { ch_.ramp = std::min (1.f, ch_.ramp + 1.f / 1024.f); y[c] *= ch_.ramp; }
         }
         if (nUsed < 2) y[1] = y[0];
         if (mode == 2) { const double l = y[0] + y[1], r = y[0] - y[1]; y[0] = l; y[1] = r; }
+        y[0] *= pol; y[1] *= pol;
 
         // reference seche retardee de la latence (bypass sans decalage)
         float dd[2];
@@ -302,27 +304,32 @@ void PreTAudioProcessor::processBlock (juce::AudioBuffer<float>& buf, juce::Midi
             pout[c] = std::max (pout[c], std::abs (o));
         }
     }
-    for (int c = 0; c < nch; ++c)
+    if (! bypass)
     {
-        if (pin[c] > inPeak[c].load()) inPeak[c] = pin[c];
-        if (pout[c] > outPeak[c].load()) outPeak[c] = pout[c];
+        for (int c = 0; c < nch; ++c)
+        {
+            if (pin[c] > inPeak[c].load()) inPeak[c] = pin[c];
+            if (pout[c] > outPeak[c].load()) outPeak[c] = pout[c];
+            if (pin[c] > inHold.load()) inHold = pin[c];
+            if (pout[c] > outHold.load()) outHold = pout[c];
+        }
+        driveLevelDb = 20.f * std::log10 (std::max (dpeak, 1e-6f));
     }
-    driveLevelDb = 20.f * std::log10 (std::max (dpeak, 1e-6f));
 }
 
 void PreTAudioProcessor::syncLinked()
 {
-    static const char* base[6] = { "inp", "gain", "hpf", "drive", "out", "phase" };
-    juce::RangedAudioParameter* pr[2][6];
-    for (int c = 0; c < 2; ++c) for (int b = 0; b < 6; ++b) pr[c][b] = apvts.getParameter (ch (base[b], c));
+    static const char* base[5] = { "inp", "gain", "hpf", "drive", "out" };
+    juce::RangedAudioParameter* pr[2][5];
+    for (int c = 0; c < 2; ++c) for (int b = 0; b < 5; ++b) pr[c][b] = apvts.getParameter (ch (base[b], c));
     const int mode = (int) apvts.getRawParameterValue ("mode")->load();
     const bool link = apvts.getRawParameterValue ("link")->load() > 0.5f;
-    auto track = [&] { for (int c = 0; c < 2; ++c) for (int b = 0; b < 6; ++b) lastVal[c][b] = pr[c][b]->getValue(); };
+    auto track = [&] { for (int c = 0; c < 2; ++c) for (int b = 0; b < 5; ++b) lastVal[c][b] = pr[c][b]->getValue(); };
     if (mode == 0 || ! link) { track(); wasStereo = (mode == 0); lastLink = link && mode != 0; return; }
     if (wasStereo || ! lastLink)
-        for (int b = 0; b < 6; ++b) { if (pr[1][b]->getValue() != pr[0][b]->getValue()) pr[1][b]->setValueNotifyingHost (pr[0][b]->getValue()); }
+        for (int b = 0; b < 5; ++b) { if (pr[1][b]->getValue() != pr[0][b]->getValue()) pr[1][b]->setValueNotifyingHost (pr[0][b]->getValue()); }
     else
-        for (int b = 0; b < 6; ++b)
+        for (int b = 0; b < 5; ++b)
         {
             const float v0 = pr[0][b]->getValue(), v1 = pr[1][b]->getValue();
             if (v0 != lastVal[0][b] && v0 != v1) pr[1][b]->setValueNotifyingHost (v0);
