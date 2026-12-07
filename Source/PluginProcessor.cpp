@@ -7,7 +7,7 @@ using APVTS = juce::AudioProcessorValueTreeState;
 namespace
 {
 const juce::StringArray kModeNames { "Stereo", "L/R", "M/S" };
-const juce::StringArray kModelNames { "Neutral", "Faithful" };
+const juce::StringArray kModelNames { "Neutral", "Faithful", "Classic" };
 const juce::StringArray kTr1Names { "OEP A262A3E", "Lundahl LL1528" };
 const juce::StringArray kTr2Names { "OEP A262A2E", "Lundahl LL5402" };
 const juce::StringArray kOsNames { "1x", "2x", "4x" };

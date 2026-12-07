@@ -70,7 +70,13 @@ inline Env derive (const Settings& s)
     const auto& t2 = TR2[s.tr2];
     e.tr2_rp = t2.rp; e.tr2_llk = t2.llk; e.tr2_rc = t2.rc; e.tr2_rs = t2.rs; e.tr2_cp = t2.cx; e.tr2_n = t2.n;
     e.tr2_lamk = t2.lamk; e.tr2_lams = t2.lams; e.tr2_lm = t2.lm * s.l2; e.tr2_p = t2.p; e.tr2_lamm = t2.lamm;
-    if (s.model == 0)   // Neutral : inductance sans saturation de permeabilite initiale, fuites et capas reduites
+    if (s.model == 2)   // Classic : ancien JSFX (v1), inductances faibles, sans terme de permeabilite initiale
+    {
+        static const double lm1[2] = { 0.5, 3.0 }, lm2[2] = { 2.0, 12.0 };
+        e.tr1_lm = lm1[s.tr1] * s.l1; e.tr2_lm = lm2[s.tr2] * s.l2;
+        e.tr1_p = 0; e.tr2_p = 0;
+    }
+    else if (s.model == 0)   // Neutral : inductance sans saturation de permeabilite initiale, fuites et capas reduites
     {
         e.tr1_p = 0; e.tr2_p = 0;
         e.tr1_llk *= 0.3; e.tr2_llk *= 0.3;

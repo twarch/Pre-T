@@ -16,9 +16,17 @@ public:
     juce::String text, dim;     // dim : prefixe grise ("Mode")
     float fontSize = 13.f; bool bold = false, segment = false, power = false, left = false, toggled = false, isToggle = false, showCaret = false;
     juce::Colour baseColour { 0xffd9dce1 };
+    float leftPad = 10.f;
+    bool over = false;
+    juce::String shownText; bool shownToggled = false; juce::Colour shownCol;
+    void sync() { if (text != shownText || toggled != shownToggled || baseColour != shownCol) { shownText = text; shownToggled = toggled; shownCol = baseColour; repaint(); } }
+    void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
+    void mouseMove (const juce::MouseEvent&) override { if (! over) { over = true; repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { over = false; repaint(); }
+    void clearHover() { over = false; repaint(); }
     std::function<void()> onClick;
     void paint (juce::Graphics&) override;
-    void mouseUp (const juce::MouseEvent& e) override { if (contains (e.getPosition()) && onClick) onClick(); }
+    void mouseUp (const juce::MouseEvent& e) override { if (contains (e.getPosition()) && onClick) { clearHover(); onClick(); } }
 };
 
 class Knob : public juce::Slider { public: Knob() { setSliderStyle (juce::Slider::RotaryVerticalDrag); setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0); setMouseDragSensitivity (220); } double origin = 0.0; };

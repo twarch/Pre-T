@@ -37,7 +37,7 @@ void GhostButton::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
     if (segment) { g.setColour (juce::Colours::white.withAlpha (toggled ? 0.11f : 0.045f)); g.fillRoundedRectangle (b, 4.f); }
-    else if (isMouseOver (true)) { g.setColour (juce::Colours::white.withAlpha (isMouseButtonDown() ? 0.10f : 0.06f)); g.fillRoundedRectangle (b, 4.f); }
+    else if (over) { g.setColour (juce::Colours::white.withAlpha (isMouseButtonDown() ? 0.10f : 0.06f)); g.fillRoundedRectangle (b, 4.f); }
     const auto col = toggled ? Theme::accent : (segment ? cDim : baseColour);
     if (power)
     {
@@ -52,7 +52,7 @@ void GhostButton::paint (juce::Graphics& g)
     juce::String d = dim.isEmpty() ? juce::String() : dim + "  ";
     const float wd = d.isEmpty() ? 0.f : juce::GlyphArrangement::getStringWidth (f, d);
     const float wt = juce::GlyphArrangement::getStringWidth (f, text);
-    float x = (showCaret || left) ? b.getX() + 10.f : (b.getWidth() - wd - wt) * 0.5f;
+    float x = (showCaret || left) ? b.getX() + leftPad : (b.getWidth() - wd - wt) * 0.5f;
     g.setFont (f);
     if (! d.isEmpty()) { g.setColour (cDim); g.drawText (d, juce::Rectangle<float> (x, 0, wd + 2, b.getHeight()), juce::Justification::centredLeft, false); }
     g.setColour (col); g.drawText (text, juce::Rectangle<float> (x + wd, 0, wt + 4, b.getHeight()), juce::Justification::centredLeft, false);
@@ -72,13 +72,35 @@ struct LNF : juce::LookAndFeel_V4
 {
     LNF()
     {
-        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff1b1e23));
+        setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xfd1b1e23));
         setColour (juce::PopupMenu::textColourId, juce::Colour (0xffd9dce1));
         setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colours::white.withAlpha (0.08f));
         setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xffd9dce1));
         setColour (juce::PopupMenu::headerTextColourId, juce::Colour (0xff7c828c));
     }
     juce::Font getPopupMenuFont() override { return juce::Font (juce::FontOptions (13.f)); }
+    int getPopupMenuBorderSize() override { return 6; }
+    void drawPopupMenuBackground (juce::Graphics& g, int w, int h) override
+    {
+        auto b = juce::Rectangle<float> (0.f, 0.f, (float) w, (float) h).reduced (1.f);
+        g.setColour (juce::Colour (0xff1b1e23)); g.fillRoundedRectangle (b, 8.f);
+        g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (b, 8.f, 1.f);
+    }
+    void getIdealPopupMenuItemSize (const juce::String& text, bool isSep, int, int& w, int& h) override
+    {
+        if (isSep) { w = 10; h = 9; return; }
+        w = (int) juce::GlyphArrangement::getStringWidth (getPopupMenuFont(), text) + 36; h = 28;
+    }
+    void drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSep, bool isActive, bool isHighlighted, bool isTicked,
+                            bool, const juce::String& text, const juce::String&, const juce::Drawable*, const juce::Colour*) override
+    {
+        if (isSep) { g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRect (area.reduced (8, 0).withHeight (1).withY (area.getCentreY())); return; }
+        auto r = area.toFloat().reduced (1.f, 0.f);
+        if (isHighlighted && isActive) { g.setColour (juce::Colours::white.withAlpha (0.07f)); g.fillRoundedRectangle (r, 4.f); }
+        g.setColour (isTicked ? Theme::accent : juce::Colour (0xffd9dce1).withAlpha (isActive ? 1.f : 0.4f));
+        g.setFont (getPopupMenuFont());
+        g.drawText (text, area.withTrimmedLeft (10).withTrimmedRight (10), juce::Justification::centredLeft, false);
+    }
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider& s) override
     {
@@ -191,7 +213,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     {
         juce::PopupMenu m; const int cur = getChoice (id);
         for (int i = 0; i < names.size(); ++i) m.addItem (i + 1, names[i], true, i == cur);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b).withMinimumWidth (b.getWidth()),
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b).withMinimumWidth (b.getWidth()).withStandardItemHeight (28),
                          [this, id, after] (int r) { if (r > 0) { setChoice (id, r - 1); if (after) after(); } });
     }
     template <class B> void setup (B& b, const juce::String& t, std::function<void()> f, float fs = 13.f, bool bold = false)
@@ -204,7 +226,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         setLookAndFeel (&lnf);
         for (auto& f : PreTAudioProcessor::factoryPresets()) factoryNames.add (f.name);
 
-        setup (about, "Pre-T", [this] { togglePanel (&aboutP); }, 14.f, true); about.baseColour = juce::Colour (0xff9aa0aa);
+        setup (about, "Pre-T", [this] { togglePanel (&aboutP); }, 14.f, true); about.baseColour = juce::Colour (0xff9aa0aa); about.left = true; about.leftPad = 50.f;
         setup (prevB, juce::String::fromUTF8 ("\xe2\x97\x82"), [this] { stepPreset (-1); }, 12.f); prevB.baseColour = cDim;
         setup (nextB, juce::String::fromUTF8 ("\xe2\x96\xb8"), [this] { stepPreset (1); }, 12.f); nextB.baseColour = cDim;
         setup (presetB, "Init", [this] { togglePanel (&presetP); }); presetB.showCaret = true;
@@ -222,7 +244,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         setup (lineB, "LINE", [this] { setChoice (cid ("inp"), 1); }, 13.f, true); lineB.segment = true;
         setup (phaseB, juce::String::fromUTF8 ("\xc3\x98"), [this] { setBool ("phase", ! getBool ("phase")); }, 15.f);
         setup (hpfB, "", [this] { menu (hpfB, cid ("hpf"), { "OFF", "80 Hz", "160 Hz" }); }, 15.f);
-        setup (modelB, "", [this] { menu (modelB, "model", { "Neutral", "Faithful" }); });
+        setup (modelB, "", [this] { menu (modelB, "model", { "Neutral", "Faithful", "Classic" }); });
         setup (tr1B, "", [this] { menu (tr1B, "tr1", { "OEP A262A3E", "Lundahl LL1528" }); });
         setup (tr2B, "", [this] { menu (tr2B, "tr2", { "OEP A262A2E", "Lundahl LL5402" }); });
         setup (advB, "Advanced", [this] { togglePanel (&advP); }, 13.f, true); advB.showCaret = false;
@@ -397,7 +419,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
 
     void resized() override
     {
-        about.setBounds (14, 8, 100, 40);
+        about.setBounds (10, 8, 120, 40);
         prevB.setBounds (126, 13, 22, 30); presetB.setBounds (148, 11, 190, 34); nextB.setBounds (338, 13, 22, 30);
         abA.setBounds (372, 11, 34, 34); abCopy.setBounds (406, 13, 26, 30); abB.setBounds (432, 11, 34, 34);
         byp.setBounds (478, 10, 36, 36);
@@ -425,7 +447,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     {
         const auto mode = getChoice ("mode");
         const juce::StringArray modes { "Stereo", "L/R", "M/S" }, osn { "1x", "2x", "4x" }, qn { "Max", "Normal", "Eco" }, hp { "OFF", "80 Hz", "160 Hz" };
-        const juce::StringArray mdl { "Neutral", "Faithful" }, t1 { "OEP A262A3E", "Lundahl LL1528" }, t2 { "OEP A262A2E", "Lundahl LL5402" };
+        const juce::StringArray mdl { "Neutral", "Faithful", "Classic" }, t1 { "OEP A262A3E", "Lundahl LL1528" }, t2 { "OEP A262A2E", "Lundahl LL5402" };
         modeB.text = modes[mode]; osB.text = osn[getChoice ("os")]; qB.text = qn[getChoice ("quality")];
         autoB.toggled = getBool ("auto"); const bool bypassed = getBool ("bypass"); byp.toggled = ! bypassed;
         abA.toggled = p.getABSlot() == 0; abB.toggled = p.getABSlot() == 1;
@@ -459,6 +481,8 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
             inPk.baseColour = ih >= 1.f ? juce::Colour (0xffe5534b) : cDim; outPk.baseColour = oh >= 1.f ? juce::Colour (0xffe5534b) : cDim;
         }
         inPk.repaint(); outPk.repaint();
+        for (auto* b : { &linkB, &about, &prevB, &presetB, &nextB, &abA, &abCopy, &abB, &byp, &modeB, &autoB, &osB, &qB, &chB, &micB, &lineB, &phaseB, &hpfB, &modelB, &tr1B, &tr2B, &advB })
+            b->sync();
         inM.setLevel (inLv); outM.setLevel (outLv); driveBar.setLevel (drLv);
         repaint (0, 120, 1000, 280);
         if (aboutP.isVisible()) aboutP.repaint();
