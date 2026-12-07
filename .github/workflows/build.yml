@@ -1,0 +1,68 @@
+name: Build Pre-T
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build AU + VST3 (universal arm64 + x86_64)
+        run: cmake --build build --config Release --target PreT_AU PreT_VST3 -j 4
+      - name: Sign (ad-hoc) and zip
+        run: |
+          mkdir -p out
+          VST3=$(find build -name "Pre-T.vst3" -maxdepth 5 | head -1)
+          AU=$(find build -name "Pre-T.component" -maxdepth 5 | head -1)
+          codesign --force --deep -s - "$VST3"
+          codesign --force --deep -s - "$AU"
+          ditto -c -k --keepParent "$VST3" "out/PreT-macOS-VST3.zip"
+          ditto -c -k --keepParent "$AU"   "out/PreT-macOS-AU.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PreT-macOS
+          path: out/*.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build VST3
+        run: cmake --build build --config Release --target PreT_VST3 -j 4
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          $v = Get-ChildItem -Path build -Recurse -Directory -Filter "Pre-T.vst3" | Select-Object -First 1
+          Compress-Archive -Path $v.FullName -DestinationPath out/PreT-Windows-VST3.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PreT-Windows-VST3
+          path: out/*.zip
+
+  release:
+    needs: [macos, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v0.1.${{ github.run_number }}" dist/*.zip \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Pre-T v0.1.${{ github.run_number }}" \
+            --notes "VST3 et AU (macOS, universal), VST3 (Windows). Sur Mac, voir le README pour la premiere ouverture."
