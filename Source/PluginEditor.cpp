@@ -39,6 +39,21 @@ void LevelBar::paint (juce::Graphics& g)
     }
 }
 
+void TabStrip::paint (juce::Graphics& g)
+{
+    const float y = (float) getHeight() - 1.f;
+    g.setColour (juce::Colours::white.withAlpha (0.10f)); g.fillRect (0.f, y, (float) getWidth(), 1.f);
+    g.setFont (F (13.f, true));
+    for (int i = 0; i < labels.size(); ++i)
+    {
+        const bool on = i == index;
+        g.setColour (on ? Theme::accent : (i == hover ? juce::Colour (0xffd9dce1) : cDim));
+        g.drawText (labels[i], i * cw, 0, cw, getHeight() - 2, juce::Justification::centred, false);
+    }
+    g.setColour (Theme::accent);
+    g.fillRoundedRectangle (pos * (float) cw + 4.f, y - 1.f, (float) cw - 8.f, 2.f, 1.f);
+}
+
 void DriveLed::paint (juce::Graphics& g)
 {
     // vert -> orange (0.78) -> rouge (1.0), en continu
@@ -253,7 +268,8 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
 {
     PreTAudioProcessorEditor& ed; PreTAudioProcessor& p; LNF lnf;
     int curCh = 0;
-    GhostButton linkB, about, prevB, presetB, nextB, abA, abCopy, abB, byp, modeB, autoB, osB, qB, chB, micB, lineB, phaseB, hpfB, modelB, tr1B, tr2B, advB;
+    TabStrip inTabs { { "MIC", "LINE" }, 58 }, hpfTabs { { "OFF", "80 Hz", "160 Hz" }, 56 };
+    GhostButton linkB, about, prevB, presetB, nextB, abA, abCopy, abB, byp, modeB, autoB, osB, qB, chB, phaseB, modelB, tr1B, tr2B, advB;
     Knob drive, gain, out;
     LevelBar inM { false }, outM { false }; DriveLed driveBar;
     GhostButton inPk, outPk;
@@ -310,10 +326,9 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         setup (qB, "", [this] { menu (qB, "quality", { "Max", "Normal", "Eco" }); }); qB.dim = "Quality";
         setup (linkB, "Link", [this] { setBool ("link", ! getBool ("link")); }, 13.f, true);
         setup (chB, "", [this] { curCh = 1 - curCh; rebind(); }, 15.f);
-        setup (micB, "MIC", [this] { setChoice (cid ("inp"), 0); }, 13.f, true); micB.segment = true;
-        setup (lineB, "LINE", [this] { setChoice (cid ("inp"), 1); }, 13.f, true); lineB.segment = true;
+        inTabs.onSelect = [this] (int i) { setChoice (cid ("inp"), i); }; addAndMakeVisible (inTabs);
         setup (phaseB, juce::String::fromUTF8 ("\xc3\x98"), [this] { setBool ("phase", ! getBool ("phase")); }, 15.f);
-        setup (hpfB, "", [this] { menu (hpfB, cid ("hpf"), { "OFF", "80 Hz", "160 Hz" }); }, 15.f);
+        hpfTabs.onSelect = [this] (int i) { setChoice (cid ("hpf"), i); }; addAndMakeVisible (hpfTabs);
         setup (modelB, "", [this] { menu (modelB, "model", { "Neutral", "Faithful", "Classic" }); });
         setup (tr1B, "", [this] { menu (tr1B, "tr1", { "OEP A262A3E", "Lundahl LL1528" }); });
         setup (tr2B, "", [this] { menu (tr2B, "tr2", { "OEP A262A2E", "Lundahl LL5402" }); });
@@ -497,8 +512,8 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         qB.setBounds (880, 11, 100, 34); osB.setBounds (800, 11, 78, 34); autoB.setBounds (710, 11, 86, 34); modeB.setBounds (612, 11, 96, 34);
         latency.setBounds (540, 11, 70, 34);
         chB.setBounds (133, 148, 90, 34); linkB.setBounds (227, 148, 62, 34);
-        micB.setBounds (143, 234, 62, 36); lineB.setBounds (207, 234, 62, 36); phaseB.setBounds (273, 236, 32, 32);
-        hpfB.setBounds (133, 318, 90, 34);
+        inTabs.setBounds (143, 234, 116, 34); phaseB.setBounds (273, 235, 32, 32);
+        hpfTabs.setBounds (143, 318, 168, 34);
         drive.setBounds (343, 176, 170, 170); driveBar.setBounds (520, 251, 20, 20);
         gain.setBounds (571, 194, 128, 128); out.setBounds (739, 194, 128, 128);
         inPk.setBounds (22, 122, 40, 20); outPk.setBounds (938, 122, 40, 20);
@@ -530,8 +545,8 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         chB.text = mode == 2 ? (curCh == 0 ? "Mid" : "Side") : (curCh == 0 ? "Left" : "Right");
         const auto cur = activeCh();
         const bool line = getChoice ("inp" + juce::String (cur)) == 1;
-        micB.toggled = ! line; lineB.toggled = line; phaseB.toggled = getBool ("phase");
-        hpfB.text = hp[getChoice ("hpf" + juce::String (cur))];
+        inTabs.setIndex (line ? 1 : 0); phaseB.toggled = getBool ("phase");
+        hpfTabs.setIndex (getChoice ("hpf" + juce::String (cur)));
         latency.setText (juce::String (p.latencyNow.load()) + " smp", juce::dontSendNotification);
         if (cur != boundCh) { boundCh = cur; rebind(); }
         // mesures
@@ -552,7 +567,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
             inPk.baseColour = ih >= 1.f ? juce::Colour (0xffe5534b) : cDim; outPk.baseColour = oh >= 1.f ? juce::Colour (0xffe5534b) : cDim;
         }
         inPk.repaint(); outPk.repaint();
-        for (auto* b : { &linkB, &about, &prevB, &presetB, &nextB, &abA, &abCopy, &abB, &byp, &modeB, &autoB, &osB, &qB, &chB, &micB, &lineB, &phaseB, &hpfB, &modelB, &tr1B, &tr2B, &advB })
+        for (auto* b : { &linkB, &about, &prevB, &presetB, &nextB, &abA, &abCopy, &abB, &byp, &modeB, &autoB, &osB, &qB, &chB, &phaseB, &modelB, &tr1B, &tr2B, &advB })
             b->sync();
         inM.setLevel (inLv); outM.setLevel (outLv);
         inM.setHold (bypassed ? 0.f : mapDb (20.f * std::log10 (ih + 1e-6f), -48.f, 0.f)); outM.setHold (bypassed ? 0.f : mapDb (20.f * std::log10 (oh + 1e-6f), -48.f, 0.f)); driveBar.setLevel (drLv);

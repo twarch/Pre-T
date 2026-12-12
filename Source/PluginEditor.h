@@ -51,6 +51,23 @@ private:
     float level = 0.f;
 };
 
+// Choix exclusif en texte avec un trait d'accent qui glisse sous l'entree active
+class TabStrip : public juce::Component, private juce::Timer
+{
+public:
+    TabStrip (juce::StringArray l, int cellW) : labels (std::move (l)), cw (cellW) { setSize (cw * labels.size(), 34); setRepaintsOnMouseActivity (true); }
+    std::function<void (int)> onSelect;
+    void setIndex (int i) { if (! shown) { shown = true; index = i; pos = (float) i; repaint(); return; } if (i != index) { index = i; if (! isTimerRunning()) startTimerHz (60); } else if (! isTimerRunning() && std::abs (pos - (float) index) > 0.001f) startTimerHz (60); }
+    void snap() { pos = (float) index; repaint(); }
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent& e) override { const int h = juce::jlimit (0, labels.size() - 1, e.x / cw); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+    void mouseUp (const juce::MouseEvent& e) override { if (contains (e.getPosition()) && onSelect) onSelect (juce::jlimit (0, labels.size() - 1, e.x / cw)); }
+private:
+    void timerCallback() override { pos += ((float) index - pos) * 0.35f; if (std::abs ((float) index - pos) < 0.002f) { pos = (float) index; stopTimer(); } repaint(); }
+    juce::StringArray labels; int cw, index = 0, hover = -1; float pos = 0.f; bool shown = false;
+};
+
 class Panel : public juce::Component { public: void paint (juce::Graphics&) override; };
 }
 
