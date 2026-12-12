@@ -36,9 +36,10 @@ class LevelBar : public juce::Component
 public:
     explicit LevelBar (bool thin) : thin_ (thin) {}
     void setLevel (float f) { f = juce::jlimit (0.f, 1.f, f); if (std::abs (f - level) > 0.002f) { level = f; repaint(); } }
+    void setHold (float f) { f = juce::jlimit (0.f, 1.f, f); if (std::abs (f - hold) > 0.002f) { hold = f; repaint(); } }
     void paint (juce::Graphics&) override;
 private:
-    bool thin_; float level = 0.f;
+    bool thin_; float level = 0.f, hold = 0.f;
 };
 
 class DriveLed : public juce::Component

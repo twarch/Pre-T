@@ -20,17 +20,23 @@ static void fillMeterGradient (juce::Graphics& g, juce::Rectangle<float> r, floa
 void LevelBar::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
-    juce::Path clip; clip.addRoundedRectangle (b, thin_ ? 3.f : 3.f);
+    juce::Path clip; clip.addRoundedRectangle (b, b.getWidth() * 0.5f);
     g.saveState(); g.reduceClipRegion (clip);
-    fillMeterGradient (g, b, 0.22f);
+    fillMeterGradient (g, b, 0.20f);
     const float h = b.getHeight() * level;
     if (h > 0.5f)
     {
         g.saveState(); g.reduceClipRegion (b.withTop (b.getBottom() - h).toNearestInt());
-        fillMeterGradient (g, b, 1.f);
+        fillMeterGradient (g, b, 0.82f);
         g.restoreState();
     }
     g.restoreState();
+    g.setColour (juce::Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b.reduced (0.5f), b.getWidth() * 0.5f, 1.f);
+    if (hold > 0.003f)
+    {
+        const float y = b.getBottom() - b.getHeight() * hold;
+        g.setColour (juce::Colours::white.withAlpha (0.85f)); g.fillRoundedRectangle (b.getX(), juce::jmax (b.getY(), y - 1.f), b.getWidth(), 2.f, 1.f);
+    }
 }
 
 void DriveLed::paint (juce::Graphics& g)
@@ -77,8 +83,8 @@ void Panel::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat().reduced (1.f);
     g.setColour (juce::Colours::black.withAlpha (0.25f)); g.fillRoundedRectangle (b.translated (0, 6).expanded (2), 10.f);
-    g.setColour (cPanel); g.fillRoundedRectangle (b, 8.f);
-    g.setColour (juce::Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (b, 8.f, 1.f);
+    g.setColour (cPanel.withAlpha (0.97f)); g.fillRoundedRectangle (b, 8.f);
+    g.setColour (juce::Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (b, 8.f, 1.f);
 }
 
 // LookAndFeel : potards plats, arc d'accent fin depuis l'origine, curseurs fins
@@ -121,19 +127,30 @@ struct LNF : juce::LookAndFeel_V4
         const float size = (float) juce::jmin (w, h);
         auto b = juce::Rectangle<float> (x + (w - size) * 0.5f, y + (h - size) * 0.5f, size, size);
         const float u = size / 120.f;
-        g.setColour (juce::Colour (0xff1d2025)); g.fillEllipse (b.reduced (3.f * u));
-        g.setColour (juce::Colours::white.withAlpha (0.20f)); g.drawEllipse (b.reduced (3.f * u), 1.5f * u);
         const auto* k = dynamic_cast<Knob*> (&s);
         const double o = k ? s.valueToProportionOfLength (k->origin) : 0.0;
         const float a0 = juce::degreesToRadians (-135.f + (float) o * 270.f), a1 = juce::degreesToRadians (-135.f + pos * 270.f);
-        const float r = 49.5f * u;
-        g.setColour (Theme::accent);
-        if (std::abs (a1 - a0) < 0.01f)
-            g.fillEllipse (b.getCentreX() + r * std::sin (a1) - 1.5f * u, b.getCentreY() - r * std::cos (a1) - 1.5f * u, 3.f * u, 3.f * u);
-        else
+        const float cx = b.getCentreX(), cy = b.getCentreY(), r = 50.f * u;
+        // anneau discret
+        { juce::Path tr; tr.addCentredArc (cx, cy, r, r, 0.f, juce::degreesToRadians (-135.f), juce::degreesToRadians (135.f), true);
+          g.setColour (juce::Colours::white.withAlpha (0.07f));
+          g.strokePath (tr, juce::PathStrokeType (1.5f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+        // repere d'origine, a l'interieur de l'anneau
+        g.setColour (juce::Colours::white.withAlpha (0.30f));
+        g.drawLine (cx + 37.f * u * std::sin (a0), cy - 37.f * u * std::cos (a0), cx + 44.f * u * std::sin (a0), cy - 44.f * u * std::cos (a0), 1.3f * u);
+        // filet en traine : opaque a la pointe, s'amincit et s'estompe vers l'origine (120 deg max)
+        const float span = std::abs (a1 - a0);
+        if (span > 0.01f)
         {
-            juce::Path p; p.addCentredArc (b.getCentreX(), b.getCentreY(), r, r, 0.f, juce::jmin (a0, a1), juce::jmax (a0, a1), true);
-            g.strokePath (p, juce::PathStrokeType (3.f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const float dir = a1 >= a0 ? 1.f : -1.f, L = juce::jmin (span, juce::degreesToRadians (120.f));
+            constexpr int n = 22;
+            for (int i = 0; i < n; ++i)
+            {
+                const float f = (float) i / n, s0 = a1 - dir * L * f, s1 = a1 - dir * L * (float) (i + 1) / n;
+                juce::Path seg; seg.addCentredArc (cx, cy, r, r, 0.f, juce::jmin (s0, s1), juce::jmax (s0, s1), true);
+                g.setColour (Theme::accent.withAlpha (std::pow (1.f - f, 1.6f) * 0.95f + 0.03f));
+                g.strokePath (seg, juce::PathStrokeType ((3.4f - 2.4f * f) * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            }
         }
     }
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override
@@ -410,6 +427,7 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
     void paint (juce::Graphics& g) override
     {
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xff15171b), 0, 0, juce::Colour (0xff101114), 0, 520, false)); g.fillAll();
+        g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.045f), 500.f, 218.f, juce::Colours::transparentWhite, 500.f + 520.f, 218.f, true)); g.fillAll();
         drawTriode (g, { 18.f, 14.f, 28.f, 28.f });
         auto lbl = [&] (const juce::String& t, juce::Rectangle<int> r, juce::Justification j) { g.setColour (cDim); g.setFont (F (11.f)); g.drawText (t, r, j, false); };
         lbl ("IN", { 24, 386, 36, 14 }, juce::Justification::centred); lbl ("OUT", { 940, 386, 36, 14 }, juce::Justification::centred);
@@ -497,7 +515,8 @@ struct PreTAudioProcessorEditor::Root : public juce::Component
         inPk.repaint(); outPk.repaint();
         for (auto* b : { &linkB, &about, &prevB, &presetB, &nextB, &abA, &abCopy, &abB, &byp, &modeB, &autoB, &osB, &qB, &chB, &micB, &lineB, &phaseB, &hpfB, &modelB, &tr1B, &tr2B, &advB })
             b->sync();
-        inM.setLevel (inLv); outM.setLevel (outLv); driveBar.setLevel (drLv);
+        inM.setLevel (inLv); outM.setLevel (outLv);
+        inM.setHold (bypassed ? 0.f : mapDb (20.f * std::log10 (ih + 1e-6f), -48.f, 0.f)); outM.setHold (bypassed ? 0.f : mapDb (20.f * std::log10 (oh + 1e-6f), -48.f, 0.f)); driveBar.setLevel (drLv);
         repaint (0, 120, 1000, 280);
         if (aboutP.isVisible()) aboutP.repaint();
     }
