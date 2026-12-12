@@ -87,6 +87,57 @@ void Panel::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (b, 8.f, 1.f);
 }
 
+
+// Filet en comete : opaque et epais a la pointe, s'amincit et s'estompe vers l'origine (120 deg max).
+// Rendu en une seule image ARGB a la resolution physique : pas de segments, donc pas de points aux jointures.
+static void drawComet (juce::Graphics& g, float cx, float cy, float r, float u, float a0, float a1)
+{
+    const float span = std::abs (a1 - a0);
+    if (span < 0.01f) return;
+    const float dir = a1 >= a0 ? 1.f : -1.f, L = juce::jmin (span, juce::degreesToRadians (120.f));
+    const float s = juce::jmax (1.f, (float) g.getInternalContext().getPhysicalPixelScaleFactor());
+    const float half = r + 3.f * u;
+    const int W = (int) std::ceil (2.f * half * s);
+    juce::Image img (juce::Image::ARGB, W, W, true);
+    {
+        juce::Image::BitmapData bd (img, juce::Image::BitmapData::writeOnly);
+        const auto col = Theme::accent;
+        const float tipx = r * std::sin (a1), tipy = -r * std::cos (a1), hw0 = 1.7f * u;
+        for (int py = 0; py < W; ++py)
+        {
+            auto* row = (juce::PixelARGB*) bd.getLinePointer (py);
+            const float dy = ((float) py + 0.5f) / s - half;
+            for (int px = 0; px < W; ++px)
+            {
+                const float dx = ((float) px + 0.5f) / s - half;
+                const float rr = std::sqrt (dx * dx + dy * dy);
+                if (std::abs (rr - r) > 2.2f * u) continue;
+                const float th = std::atan2 (dx, -dy);
+                const float f = (a1 - th) * dir / L;
+                float cov, op;
+                if (f >= 0.f && f <= 1.f)
+                {
+                    const float hw = (3.4f - 2.4f * f) * 0.5f * u;
+                    cov = juce::jlimit (0.f, 1.f, (hw - std::abs (rr - r)) * s + 0.5f);
+                    op = std::pow (1.f - f, 1.6f) * 0.95f + 0.03f;
+                }
+                else if (f < 0.f)   // bout arrondi a la pointe
+                {
+                    const float d = std::hypot (dx - tipx, dy - tipy);
+                    cov = juce::jlimit (0.f, 1.f, (hw0 - d) * s + 0.5f); op = 0.98f;
+                }
+                else continue;
+                if (cov <= 0.f) continue;
+                juce::PixelARGB p (juce::uint8 (juce::jlimit (0.f, 255.f, 255.f * cov * op)), col.getRed(), col.getGreen(), col.getBlue());
+                p.premultiply();
+                row[px] = p;
+            }
+        }
+    }
+    g.setOpacity (1.f);   // drawImage applique l opacite courante
+    g.drawImage (img, juce::Rectangle<float> (cx - half, cy - half, 2.f * half, 2.f * half), juce::RectanglePlacement::stretchToFit);
+}
+
 // LookAndFeel : potards plats, arc d'accent fin depuis l'origine, curseurs fins
 struct LNF : juce::LookAndFeel_V4
 {
@@ -138,20 +189,8 @@ struct LNF : juce::LookAndFeel_V4
         // repere d'origine, a l'interieur de l'anneau
         g.setColour (juce::Colours::white.withAlpha (0.30f));
         g.drawLine (cx + 37.f * u * std::sin (a0), cy - 37.f * u * std::cos (a0), cx + 44.f * u * std::sin (a0), cy - 44.f * u * std::cos (a0), 1.3f * u);
-        // filet en traine : opaque a la pointe, s'amincit et s'estompe vers l'origine (120 deg max)
-        const float span = std::abs (a1 - a0);
-        if (span > 0.01f)
-        {
-            const float dir = a1 >= a0 ? 1.f : -1.f, L = juce::jmin (span, juce::degreesToRadians (120.f));
-            constexpr int n = 22;
-            for (int i = 0; i < n; ++i)
-            {
-                const float f = (float) i / n, s0 = a1 - dir * L * f, s1 = a1 - dir * L * (float) (i + 1) / n;
-                juce::Path seg; seg.addCentredArc (cx, cy, r, r, 0.f, juce::jmin (s0, s1), juce::jmax (s0, s1), true);
-                g.setColour (Theme::accent.withAlpha (std::pow (1.f - f, 1.6f) * 0.95f + 0.03f));
-                g.strokePath (seg, juce::PathStrokeType ((3.4f - 2.4f * f) * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            }
-        }
+        // filet en traine : un seul trace continu (rendu pixel par pixel, sans jointures)
+        drawComet (g, cx, cy, r, u, a0, a1);
     }
     void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) override
     {

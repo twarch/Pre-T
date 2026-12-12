@@ -8,6 +8,7 @@ int main (int argc, char** argv)
     proc.prepareToPlay (48000, 512);
     if (argc > 2) proc.accentIndex = juce::String (argv[2]).getIntValue();
     if (argc > 4) if (auto* m = proc.apvts.getParameter ("mode")) m->setValueNotifyingHost (m->convertTo0to1 ((float) juce::String (argv[4]).getIntValue()));
+    if (argc > 5) if (auto* m = proc.apvts.getParameter ("drive0")) m->setValueNotifyingHost (m->convertTo0to1 ((float) juce::String (argv[5]).getFloatValue()));
     juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer mb;
     for (int k = 0; k < 40; ++k) { for (int i = 0; i < 512; ++i) { auto v = 0.3f * std::sin (0.13f * (float) (i + k * 512)); b.setSample (0, i, v); b.setSample (1, i, v); } proc.processBlock (b, mb); }
     auto* ed = proc.createEditor();
