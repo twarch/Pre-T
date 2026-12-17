@@ -201,9 +201,9 @@ struct LNF : juce::LookAndFeel_V4
         { juce::Path tr; tr.addCentredArc (cx, cy, r, r, 0.f, juce::degreesToRadians (-135.f), juce::degreesToRadians (135.f), true);
           g.setColour (juce::Colours::white.withAlpha (0.07f));
           g.strokePath (tr, juce::PathStrokeType (1.5f * u, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
-        // repere d'origine, a l'interieur de l'anneau
-        g.setColour (juce::Colours::white.withAlpha (0.30f));
-        g.drawLine (cx + 37.f * u * std::sin (a0), cy - 37.f * u * std::cos (a0), cx + 44.f * u * std::sin (a0), cy - 44.f * u * std::cos (a0), 1.3f * u);
+        // aiguille de valeur, a l'interieur de l'anneau : suit la valeur courante
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        g.drawLine (cx + 37.f * u * std::sin (a1), cy - 37.f * u * std::cos (a1), cx + 44.f * u * std::sin (a1), cy - 44.f * u * std::cos (a1), 1.4f * u);
         // filet en traine : un seul trace continu (rendu pixel par pixel, sans jointures)
         drawComet (g, cx, cy, r, u, a0, a1);
     }
